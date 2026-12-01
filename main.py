@@ -62,7 +62,7 @@ if basic_solution != mrv_solution:
 # The math on this took forever to figure out
 if basic_stats["nodes_expanded"] > 0:
     reduction = (
-        1 - mrv_stats["nodes_expanded"]  # 1 - LP-Relaxation nodes expanded, because the initial expansion is a given
+        1 - mrv_stats["nodes_expanded"]  # 1 - MRV-Relaxation nodes expanded, because the initial expansion is a given
         / basic_stats["nodes_expanded"] # divided by basic backtracking nodes expanded
     ) * 100
 
