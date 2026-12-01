@@ -25,12 +25,12 @@ basic_solution = solve_backtracking(
 )
 basic_time = time.perf_counter() - start
 
-#TODO: change name to MRV_Stats 
+ 
 # MRV backtracking
 mrv_stats = {}
 
 start = time.perf_counter()
-#TODO: convert to MRV solutions
+
 mrv_solution = solve_backtracking(
     board,
     mrv_selection=True,
@@ -48,7 +48,6 @@ print("Nodes expanded:", basic_stats["nodes_expanded"])
 print("Assignments tried:", basic_stats["assignments_tried"])
 print(f"Time: {basic_time:.4f} seconds")
 
-# change to MRV stats everything below this point
 print("\n--- MRV Backtracking ---")
 print("Nodes expanded:", mrv_stats["nodes_expanded"])
 print("Nodes pruned:", mrv_stats["nodes_pruned"])
