@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 from math import isqrt
 import pulp
-
 from board import validate_board, consistent
 
 @dataclass
@@ -11,115 +10,103 @@ class LPResult:
     solution: tuple | None = None
 
 class LPRelaxation:
-    def analyze(self, board):
-        n = validate_board(board)
-        N = n * n
+    """
+    Now we are creating one LP Model per solve
+    Previously we were creating a new one with every check
+    """
+    def __init__(self, N=9):
+        self.N = N
+        self.n = isqrt(N)
+        if self.n * self.n != N:
+            raise ValueError("Board size must be n^2.")
 
-        # Checking if the board is legal or not
-        if not consistent(board):
-            return LPResult("infeasible")
+        self.cells = range(N)
+        self.digits = range(1, N + 1)   # face palm here
 
-        cells = range(N)
-        digits = range(1, N + 1)
-
-        # What it is and what we're doing
-        model = pulp.LpProblem(
-            "SudokuRelaxation",
-            pulp.LpMinimize
-        )
-
-        # Continuous variables: 0 <= x <= 1
-        x = pulp.LpVariable.dicts(
+        # Build the base model once
+        self.model = pulp.LpProblem("SudokuRelaxation", pulp.LpMinimize)
+        self.x = pulp.LpVariable.dicts(
             "x",
-            (cells, cells, digits),
+            (self.cells, self.cells, self.digits),
             lowBound=0,
             upBound=1,
             cat=pulp.LpContinuous
         )
+        self.model += 0
 
-        # IDK man
-        model += 0
+        # Structural constraints are locked in
+        for r in self.cells:
+            for c in self.cells:
+                self.model += pulp.lpSum(self.x[r][c][v] for v in self.digits) == 1
 
-        # Exactly one value per cell
-        for r in cells:
-            for c in cells:
-                model += pulp.lpSum(
-                    x[r][c][v] for v in digits
-                ) == 1
+        for r in self.cells:
+            for v in self.digits:
+                self.model += pulp.lpSum(self.x[r][c][v] for c in self.cells) == 1
 
-        # Every value appears once in each row
-        for r in cells:
-            for v in digits:
-                model += pulp.lpSum(
-                    x[r][c][v] for c in cells
-                ) == 1
+        for c in self.cells:
+            for v in self.digits:
+                self.model += pulp.lpSum(self.x[r][c][v] for r in self.cells) == 1
 
-        # Every value appears once in each column
-        for c in cells:
-            for v in digits:
-                model += pulp.lpSum(
-                    x[r][c][v] for r in cells
-                ) == 1
-
-        # Every value appears once in each subgrid
-        for br in range(0, N, n):
-            for bc in range(0, N, n):
-                for v in digits:
-                    model += pulp.lpSum(
-                        x[r][c][v]
-                        for r in range(br, br + n)
-                        for c in range(bc, bc + n)
+        for br in range(0, N, self.n):
+            for bc in range(0, N, self.n):
+                for v in self.digits:
+                    self.model += pulp.lpSum(
+                        self.x[r][c][v]
+                        for r in range(br, br + self.n)
+                        for c in range(bc, bc + self.n)
                     ) == 1
 
-        # Fix original clues and search assignments
-        for r in cells:
-            for c in cells:
-                if board[r][c] != 0:
-                    model += (
-                        x[r][c][board[r][c]] == 1
-                    )
+        # Reuse the solver instance as well
+        self.solver = pulp.PULP_CBC_CMD(msg=False)
 
-        status = model.solve(
-            pulp.PULP_CBC_CMD(msg=False)
-        )
+    def analyze(self, board):
+        n = validate_board(board)
+        if n != self.n:
+            raise ValueError(f"Expected board of size {self.N}x{self.N}")
+
+        if not consistent(board):           # Easy way to check for an acceptable board
+            return LPResult("infeasible")
+
+        # Update bounds instead of adding or removing constraints
+        for r in self.cells:
+            for c in self.cells:
+                val = board[r][c]
+                for v in self.digits:
+                    if val == 0:                        # bound updates for blanks
+                        self.x[r][c][v].lowBound = 0
+                        self.x[r][c][v].upBound = 1
+                    elif v == val:                      # bound updates for assigned digits
+                        self.x[r][c][v].lowBound = 1
+                        self.x[r][c][v].upBound = 1
+                    else:                               # bound updates for other digits
+                        self.x[r][c][v].lowBound = 0
+                        self.x[r][c][v].upBound = 0
+
+        status = self.model.solve(self.solver)
 
         if pulp.LpStatus[status] == "Infeasible":
             return LPResult("infeasible")
-
         if pulp.LpStatus[status] != "Optimal":
             return LPResult("unknown")
 
-        # Check whether every variable is integral
+        # This is no longer wasted
         tolerance = 1e-6
         integral = all(
-            abs(pulp.value(x[r][c][v]) -
-                round(pulp.value(x[r][c][v]))) < tolerance
-            for r in cells
-            for c in cells
-            for v in digits
+            abs(pulp.value(self.x[r][c][v]) - round(pulp.value(self.x[r][c][v]))) < tolerance
+            for r in self.cells
+            for c in self.cells
+            for v in self.digits
         )
 
         if not integral:
             return LPResult("feasible", integral=False)
 
-        # Extract the integral solution
-        # This is an interesting thing, should we not just return this as the solution?
-        # Are there situations where this could not return the final solution?
         solution = tuple(
             tuple(
-                next(
-                    v for v in digits
-                    if pulp.value(x[r][c][v]) > 0.5
-                )
-                for c in cells
+                next(v for v in self.digits if pulp.value(self.x[r][c][v]) > 0.5)
+                for c in self.cells
             )
-            for r in cells
+            for r in self.cells
         )
 
-        # Just taking a peek
-        print(f"status = {status}; integral = {integral}; solution = {solution}")
-        return LPResult(
-            status="feasible",
-            integral=True,
-            solution=solution
-        )
+        return LPResult(status="feasible", integral=True, solution=solution)
