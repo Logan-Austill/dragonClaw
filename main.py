@@ -1,24 +1,34 @@
-
 from backtracking import solve_backtracking
 from lp_relaxation import LPRelaxation
-from board_generator import generate_puzzle
+from board_generator import generate_puzzle, board_printer
 import time
 
-board = generate_puzzle()
-lp = LPRelaxation()
+board_rows = 3
+board_cols = 3
+board_empt = 0.5
+
+print("\n")
+print(f"Number of board rows = {board_rows}")
+print(f"Number of board cols = {board_cols}")
+print(f"Empty cells percentage = {board_empt}")
+
+board = generate_puzzle(board_rows, board_cols, board_empt)   # call generate puzzle to, you guessed it
+
+print("\n=== Starting Board ===")
+board_printer(board, board_rows, board_cols)
+
+lp = LPRelaxation(N=board_rows * board_cols)
 
 lp_calls = 0
 
-def lp_check(board):
+def lp_check(state):
     """
-    Quick sanity check to make sure the board is solvable
+    Was a quick sanity check to make sure the board is solvable
+    Now this is our possible solution
     """
     global lp_calls
     lp_calls += 1
-
-    result = lp.analyze(board)
-    return result.status != "infeasible"
-
+    return lp.analyze(state)
 
 # Ordinary backtracking
 basic_stats = {}
@@ -30,6 +40,11 @@ basic_solution = solve_backtracking(
 )
 basic_time = time.perf_counter() - start
 
+print("=== Ordinary Backtracking Solution ===")
+if basic_solution:
+    board_printer(basic_solution, board_rows, board_cols)
+else:
+    print("No solution found. \n")
 
 # LP-assisted backtracking
 lp_stats = {}
@@ -38,9 +53,20 @@ start = time.perf_counter()
 lp_solution = solve_backtracking(
     board,
     feasibility_check=lp_check,
-    stats=lp_stats
+    stats=lp_stats,
+    max_lp_depth=10     # I think this should ideally be dynamic based on the dimensions of the board
 )
 lp_time = time.perf_counter() - start
+
+print("=== LP-Assisted Backtracking Solution ===")
+if lp_solution:
+    board_printer(lp_solution, board_rows, board_cols)
+else:
+    print("No solution found.\n")
+
+"""
+Section for reporting metrics
+"""
 
 print("\n--- Ordinary Backtracking ---")
 print("Nodes expanded:", basic_stats["nodes_expanded"])
@@ -58,11 +84,12 @@ print(f"Time: {lp_time:.4f} seconds")
 if basic_solution != lp_solution:
     print("Warning: Solutions differ!")
 
-# The math on this took forever to figure out
 if basic_stats["nodes_expanded"] > 0:
     reduction = (
-        1 - lp_stats["nodes_expanded"]
-        / basic_stats["nodes_expanded"]
+        1 - lp_stats["nodes_expanded"]  # 1 - LP-Relaxation nodes expanded, because the initial expansion is a given
+        / basic_stats["nodes_expanded"] # divided by basic backtracking nodes expanded
     ) * 100
 
     print(f"\nNode reduction: {reduction:.2f}%")
+
+board_printer(board)
